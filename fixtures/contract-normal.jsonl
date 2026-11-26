@@ -1,0 +1,2 @@
+{"id": "contract-normal-01", "op": "register", "data": {"endpoint": "archive", "generation": 1, "effective": 5, "ack": "atomic", "batch_limit": 2, "ack_ms": 5, "retry_limit": 2, "retry_ms": 2}}
+{"id": "contract-normal-02", "op": "subscribe", "data": {"subscription": "labels", "version": 1, "endpoint": "archive", "generation": 1, "effective": 5, "topic": "print", "kinds": ["printed"]}}

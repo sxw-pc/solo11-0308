@@ -1,0 +1,32 @@
+{"id": "demo-01", "op": "register", "data": {"endpoint": "archive", "generation": 1, "effective": 5, "ack": "atomic", "batch_limit": 2, "ack_ms": 5, "retry_limit": 2, "retry_ms": 2}}
+{"id": "demo-02", "op": "subscribe", "data": {"subscription": "labels", "version": 1, "endpoint": "archive", "generation": 1, "effective": 5, "topic": "print", "kinds": ["printed"]}}
+{"id": "demo-03", "op": "publish", "data": {"event": "old", "topic": "print", "kind": "printed", "occurred": 2, "captured": 2, "payload": "label-old"}}
+{"id": "demo-04", "op": "publish", "data": {"event": "a", "topic": "print", "kind": "printed", "occurred": 6, "captured": 6, "payload": "label-a"}}
+{"id": "demo-05", "op": "publish", "data": {"event": "b", "topic": "print", "kind": "printed", "occurred": 7, "captured": 7, "payload": "label-b"}}
+{"id": "demo-06", "op": "publish", "data": {"event": "c", "topic": "print", "kind": "printed", "occurred": 8, "captured": 8, "payload": "label-c"}}
+{"id": "demo-07", "op": "publish", "data": {"event": "discard", "topic": "print", "kind": "voided", "occurred": 7, "captured": 7, "payload": "label-discard"}}
+{"id": "demo-08", "op": "enqueue", "data": {"subscription": "labels", "event": "old", "at": 8}}
+{"id": "demo-09", "op": "enqueue", "data": {"subscription": "labels", "event": "a", "at": 8}}
+{"id": "demo-10", "op": "enqueue", "data": {"subscription": "labels", "event": "b", "at": 8}}
+{"id": "demo-11", "op": "enqueue", "data": {"subscription": "labels", "event": "c", "at": 8}}
+{"id": "demo-12", "op": "batch", "data": {"batch": "first", "subscription": "labels", "version": 1, "at": 9, "limit": 9}}
+{"id": "demo-13", "op": "ack", "data": {"batch": "first", "receipt": "partial-rejected", "at": 10, "outcomes": [{"delivery": "301a394422fc86a89ffb3d6506a43154", "outcome": "accepted"}]}}
+{"id": "demo-14", "op": "ack", "data": {"batch": "first", "receipt": "full", "at": 11, "outcomes": [{"delivery": "301a394422fc86a89ffb3d6506a43154", "outcome": "accepted"}, {"delivery": "0eae65b4d323ffc41d4d89bb9705f89d", "outcome": "accepted"}]}}
+{"id": "demo-15", "op": "batch", "data": {"batch": "revoked-batch", "subscription": "labels", "version": 1, "at": 12, "limit": 9}}
+{"id": "demo-16", "op": "backfill_open", "data": {"job": "old-plan", "subscription": "labels", "at": 13, "from_at": 0, "until_at": 8, "operator": "olivia"}}
+{"id": "demo-17", "op": "revoke", "data": {"endpoint": "archive", "generation": 1, "at": 14}}
+{"id": "demo-18", "op": "ack", "data": {"batch": "revoked-batch", "receipt": "stale", "at": 14, "outcomes": [{"delivery": "14ba3fea51a921ec78f7640aaf5bed0f", "outcome": "accepted"}]}}
+{"id": "demo-19", "op": "register", "data": {"endpoint": "archive", "generation": 2, "effective": 15, "ack": "per_item", "batch_limit": 2, "ack_ms": 5, "retry_limit": 2, "retry_ms": 2}}
+{"id": "demo-20", "op": "subscribe", "data": {"subscription": "labels", "version": 2, "endpoint": "archive", "generation": 2, "effective": 15, "topic": "print", "kinds": ["printed"]}}
+{"id": "demo-21", "op": "backfill_run", "data": {"job": "old-plan", "at": 16}}
+{"id": "demo-22", "op": "backfill_open", "data": {"job": "new-plan", "subscription": "labels", "at": 17, "from_at": 0, "until_at": 8, "operator": "olivia"}}
+{"id": "demo-23", "op": "backfill_run", "data": {"job": "new-plan", "at": 18}}
+{"id": "demo-24", "op": "redrive_open", "data": {"case_id": "recover-c", "subscription": "labels", "event": "c", "at": 19, "expires": 24, "operator": "olivia", "reason": "contract-revocation"}}
+{"id": "demo-25", "op": "redrive_approve", "data": {"case_id": "recover-c", "at": 19, "approver": "olivia"}}
+{"id": "demo-26", "op": "redrive_approve", "data": {"case_id": "recover-c", "at": 20, "approver": "micah"}}
+{"id": "demo-27", "op": "batch", "data": {"batch": "new-batch", "subscription": "labels", "version": 2, "at": 21, "limit": 9}}
+{"id": "demo-28", "op": "ack", "data": {"batch": "new-batch", "receipt": "partial", "at": 22, "outcomes": [{"delivery": "013311e556dd16c40ae1e0f862cb7119", "outcome": "accepted"}]}}
+{"id": "demo-29", "op": "expire", "data": {"batch": "new-batch", "at": 26}}
+{"id": "demo-30", "op": "batch", "data": {"batch": "early", "subscription": "labels", "version": 2, "at": 27, "limit": 9}}
+{"id": "demo-31", "op": "batch", "data": {"batch": "retry", "subscription": "labels", "version": 2, "at": 28, "limit": 9}}
+{"id": "demo-32", "op": "ack", "data": {"batch": "retry", "receipt": "final", "at": 29, "outcomes": [{"delivery": "14ba3fea51a921ec78f7640aaf5bed0f", "outcome": "accepted"}]}}

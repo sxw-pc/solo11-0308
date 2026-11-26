@@ -1,0 +1,2 @@
+{"id": "recovery-failure-01", "op": "redrive_open", "data": {"case_id": "missing-delivery", "subscription": "labels", "event": "c", "at": 10, "expires": 15, "operator": "olivia", "reason": "contract-revocation"}}
+{"id": "recovery-failure-02", "op": "backfill_run", "data": {"job": "unknown", "at": 11}}

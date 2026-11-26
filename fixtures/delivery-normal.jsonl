@@ -1,0 +1,9 @@
+{"id": "delivery-normal-01", "op": "publish", "data": {"event": "old", "topic": "print", "kind": "printed", "occurred": 2, "captured": 2, "payload": "label-old"}}
+{"id": "delivery-normal-02", "op": "publish", "data": {"event": "a", "topic": "print", "kind": "printed", "occurred": 6, "captured": 6, "payload": "label-a"}}
+{"id": "delivery-normal-03", "op": "publish", "data": {"event": "b", "topic": "print", "kind": "printed", "occurred": 7, "captured": 7, "payload": "label-b"}}
+{"id": "delivery-normal-04", "op": "publish", "data": {"event": "c", "topic": "print", "kind": "printed", "occurred": 8, "captured": 8, "payload": "label-c"}}
+{"id": "delivery-normal-05", "op": "publish", "data": {"event": "discard", "topic": "print", "kind": "voided", "occurred": 7, "captured": 7, "payload": "label-discard"}}
+{"id": "delivery-normal-06", "op": "enqueue", "data": {"subscription": "labels", "event": "a", "at": 8}}
+{"id": "delivery-normal-07", "op": "enqueue", "data": {"subscription": "labels", "event": "b", "at": 8}}
+{"id": "delivery-normal-08", "op": "batch", "data": {"batch": "standalone", "subscription": "labels", "version": 1, "at": 9, "limit": 9}}
+{"id": "delivery-normal-09", "op": "ack", "data": {"batch": "standalone", "receipt": "standalone-full", "at": 10, "outcomes": [{"delivery": "301a394422fc86a89ffb3d6506a43154", "outcome": "accepted"}, {"delivery": "0eae65b4d323ffc41d4d89bb9705f89d", "outcome": "accepted"}]}}
