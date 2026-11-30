@@ -125,12 +125,18 @@ def revoke(db, endpoint, generation, at):
     if not active(basis,at) or not advance(db,endpoint,at):
         return result("revocation_fenced",endpoint=endpoint,generation=generation)
     db.execute("UPDATE endpoints SET revoked=? WHERE endpoint=? AND generation=?",(at,endpoint,generation))
+    # Undecided groups pinned to this generation are released first; committed groups keep their
+    # decision and are recovered through publication rather than being rewritten here.
+    from .delivery import group_revoke
+    released = group_revoke(db,endpoint,generation,at)
     # Acknowledged obligations retain their receipt. Revocation fences both retry and in-flight ACK.
     changed = db.execute("""UPDATE items SET state='revoked' WHERE endpoint=? AND generation=?
-                            AND state IN ('ready','retry','in_flight','dead')""",(endpoint,generation)).rowcount
+                            AND state IN ('ready','retry','in_flight','dead','grouped')""",
+                         (endpoint,generation)).rowcount
     db.execute("""UPDATE batch_items SET disposition='revoked' WHERE disposition IS NULL AND batch IN (
         SELECT batch FROM batches WHERE endpoint=? AND generation=? AND state='open'
     )""", (endpoint,generation))
     db.execute("UPDATE batches SET state='revoked' WHERE endpoint=? AND generation=? AND state='open'",
                (endpoint,generation))
-    return result("endpoint_revoked",endpoint=endpoint,generation=generation,items=changed)
+    return result("endpoint_revoked",endpoint=endpoint,generation=generation,items=changed,
+                  groups=released)

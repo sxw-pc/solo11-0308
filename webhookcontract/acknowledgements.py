@@ -1,5 +1,12 @@
-"""Acknowledge frozen batch membership and record retry eligibility per item."""
-from . import contracts
+"""Acknowledge frozen batch membership, publish group legs, and answer group reads.
+
+A batch receipt settles the members a single endpoint already holds; group receipts are a
+different matter. A prepare proves only that one receiver durably holds its leg at a pinned
+generation and has not shown it to business readers. Only the group commit may publish, each
+leg's final publish receipt proves business visibility, and a late receipt after the decision
+completes that same decision instead of reopening it.
+"""
+from . import contracts, delivery
 from .domain import Invalid, identity, integer, object_list, pick, result, row
 
 SCHEMA = """
@@ -76,3 +83,95 @@ def expire(db, batch, at):
     settled = [settle_item(db,item,at,"retry",basis) for item in remaining(db,batch).values()]
     db.execute("UPDATE batches SET state='expired' WHERE batch=?",(batch,))
     return result("batch_expired",batch=batch,items=settled)
+
+
+def group_publish(db, grp, leg, receipt, at):
+    """Record one receiver's final proof that its leg became visible to business readers."""
+    identity(grp)
+    identity(receipt)
+    integer(leg,"leg",1,2)
+    integer(at,"at")
+    work = row(db,"SELECT * FROM event_groups WHERE grp=?",grp)
+    if work is None:
+        return result("group_unknown",group=grp)
+    pinned = row(db,"SELECT * FROM group_legs WHERE grp=? AND leg=?",grp,leg)
+    if pinned is None:
+        return result("group_leg_unknown",group=grp,leg=leg)
+    if work["state"] == "aborted":
+        # Content released by an abort never becomes visible; its prepare ACK is stale.
+        return result("group_aborted",group=grp,leg=leg,abort_receipt=work["abort_receipt"])
+    if work["state"] != "committed":
+        return result("group_decision_missing",group=grp,leg=leg)
+    if pinned["published"] is not None:
+        return result("group_leg_reaffirmed",group=grp,leg=leg,published=pinned["published"])
+    if not contracts.advance(db,pinned["endpoint"],at):
+        return result("group_publish_fenced",group=grp,leg=leg)
+    if delivery.receipt_used(db,receipt) or row(db,"SELECT 1 FROM acknowledgements WHERE receipt=?",receipt):
+        raise Invalid("receipt ID already used")
+    # The decision is final, so a recovered receiver may still complete its leg even when its
+    # generation was revoked after the decision: only fulfilment, never the outcome, changes.
+    db.execute("UPDATE group_legs SET published=?,publish_receipt=? WHERE grp=? AND leg=?",
+               (at,receipt,grp,leg))
+    db.execute("""UPDATE items SET state='delivered',available=? WHERE state IN (?, 'revoked')
+                  AND delivery IN (SELECT delivery FROM group_members WHERE grp=? AND leg=?)""",
+               (at,delivery._HELD_ITEM_STATE,grp,leg))
+    legs = [row(db,"SELECT published FROM group_legs WHERE grp=? AND leg=?",grp,n)["published"]
+            for n in (1,2)]
+    return result("group_leg_published",group=grp,leg=leg,at=at,
+                  complete=all(value is not None for value in legs))
+
+
+def _published(db, grp, leg):
+    return row(db,"SELECT published FROM group_legs WHERE grp=? AND leg=?",grp,leg)["published"] is not None
+
+
+def group_read(db, grp, reader, at, digest=None, leg=None):
+    """Two read contracts over one decided group; neither exposes a mixed version.
+
+    ``coordinated_read`` is a group-wide barrier: no reader crosses the group version until
+    both legs carry a final publish proof. ``split_read`` lets a reader take one published
+    leg, but only when it presents the group decision, and names the leg it is still awaiting.
+    A reader that needs both legs is always held to a published pair.
+    """
+    identity(grp)
+    identity(reader)
+    integer(at,"at")
+    work = row(db,"SELECT * FROM event_groups WHERE grp=?",grp)
+    if work is None:
+        return result("read_unknown_group",group=grp)
+    if work["state"] != "committed":
+        return result("read_undecided",group=grp,state=work["state"])
+    published = {n:_published(db,grp,n) for n in (1,2)}
+    if work["mode"] == "coordinated_read":
+        if not all(published.values()):
+            return result("read_barrier",group=grp,
+                          missing=sorted(n for n,ready in published.items() if not ready))
+        return _read_result(db,grp,work,reader,at,legs=(1,2),awaiting=())
+    # split_read: every request must carry and prove the joint decision.
+    if digest is None:
+        return result("read_decision_required",group=grp,decision=work["commit_digest"])
+    identity(digest)
+    if digest != work["commit_digest"]:
+        return result("read_decision_mismatch",group=grp)
+    if leg is not None:
+        integer(leg,"leg",1,2)
+        needed = (leg,)
+    else:
+        needed = (1,2)
+    missing = sorted(n for n in needed if not published[n])
+    if missing:
+        # A reader that needs both never sees one leg from this decision without the other.
+        return result("read_barrier",group=grp,missing=missing)
+    awaiting = tuple(sorted(n for n in (1,2) if not published[n]))
+    return _read_result(db,grp,work,reader,at,legs=needed,awaiting=awaiting)
+
+
+def _read_result(db, grp, work, reader, at, legs, awaiting):
+    """Every served row carries the group decision so no reader can mistake it for a local version."""
+    members = db.execute(f"""SELECT m.leg,m.event,m.delivery,i.state FROM group_members m
+        JOIN items i USING(delivery) WHERE m.grp=? AND m.leg IN ({','.join('?'*len(legs))})
+        ORDER BY m.leg,m.event""",(grp,*legs)).fetchall()
+    return result("read_served",group=grp,reader=reader,at=at,decision=work["commit_digest"],
+                  legs=list(legs),awaiting=list(awaiting),
+                  members=[{"leg":m["leg"],"event":m["event"],"delivery":m["delivery"],
+                            "state":m["state"]} for m in members])

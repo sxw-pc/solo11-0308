@@ -48,7 +48,7 @@ class Scenario(unittest.TestCase):
             self.assertEqual(replay.audit(), self.ledger.audit())
         return output
 
-    def interrupt(self, table):
+    def interrupt(self, table, event='INSERT'):
         """Inject a SQLite failure after earlier writes in the same business command."""
-        self.ledger.db.execute(f"CREATE TEMP TRIGGER fail_write BEFORE INSERT ON {table} "
+        self.ledger.db.execute(f"CREATE TEMP TRIGGER fail_write BEFORE {event} ON {table} "
                                "BEGIN SELECT RAISE(ABORT,'injected write failure'); END")
