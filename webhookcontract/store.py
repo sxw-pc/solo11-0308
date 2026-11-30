@@ -17,6 +17,10 @@ def digest(raw):
     return hashlib.sha256(raw).hexdigest()
 
 
+def sha256(text):
+    return digest(text.encode("utf-8"))
+
+
 def distinct_object(pairs):
     result = {}
     for key, value in pairs:

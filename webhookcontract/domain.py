@@ -1,4 +1,5 @@
 """Common input and result conventions for this workbench."""
+import math
 import re
 
 
@@ -35,6 +36,34 @@ def object_list(value, name, limit=128):
         raise Invalid(f"{name} must have between 1 and {limit} entries")
     if not all(isinstance(x, dict) for x in value):
         raise Invalid(f"{name} requires objects")
+    return value
+
+
+def scalar_map(value, name, limit=8):
+    """A flat object of at most `limit` fields whose values are JSON scalars.
+
+    Collections are rejected because no supported wire format can carry them
+    without inventing a nested encoding that the old endpoint never agreed to.
+    """
+    if not isinstance(value, dict):
+        raise Invalid(f"{name} must be a flat object")
+    if len(value) > limit:
+        raise Invalid(f"{name} must have at most {limit} fields")
+    for key, item in value.items():
+        if not isinstance(key, str) or not key:
+            raise Invalid(f"{name} has a non-text field name")
+        if isinstance(item, (dict, list)):
+            raise Invalid(f"{name} fields must be JSON scalars")
+        if isinstance(item, float) and not math.isfinite(item):
+            raise Invalid(f"{name} fields must be finite JSON scalars")
+    return value
+
+
+def plain_list(value, name, limit=8):
+    if not isinstance(value, list) or len(value) > limit or any(
+        not isinstance(x, str) or not x for x in value
+    ):
+        raise Invalid(f"{name} must be a list of at most {limit} field names")
     return value
 
 
