@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS endpoints(
     endpoint TEXT NOT NULL, generation INTEGER NOT NULL, effective INTEGER NOT NULL,
     ack TEXT NOT NULL, batch_limit INTEGER NOT NULL, ack_ms INTEGER NOT NULL,
     retry_limit INTEGER NOT NULL, retry_ms INTEGER NOT NULL, revoked INTEGER,
+    attempt_credit INTEGER, durable_quota INTEGER,
     PRIMARY KEY(endpoint,generation), UNIQUE(endpoint,effective)
 );
 CREATE TABLE IF NOT EXISTS subscriptions(
@@ -49,7 +50,8 @@ def active(basis, at):
     return basis and basis["effective"] <= at and (basis["revoked"] is None or at < basis["revoked"])
 
 
-def register(db, endpoint, generation, effective, ack, batch_limit, ack_ms, retry_limit, retry_ms):
+def register(db, endpoint, generation, effective, ack, batch_limit, ack_ms, retry_limit, retry_ms,
+             attempt_credit=None, durable_quota=None):
     endpoint_label(endpoint)
     integer(generation,"generation",1)
     integer(effective,"effective")
@@ -58,6 +60,16 @@ def register(db, endpoint, generation, effective, ack, batch_limit, ack_ms, retr
     integer(ack_ms,"ack_ms",1)
     integer(retry_limit,"retry_limit",1,12)
     integer(retry_ms,"retry_ms",1)
+    # Absence of attempt_credit keeps the legacy unbounded, purely logical contract.
+    if attempt_credit is None:
+        if durable_quota is not None:
+            raise Invalid("durable_quota requires an attempt_credit contract")
+    else:
+        integer(attempt_credit,"attempt_credit",1,4)
+        if durable_quota is None:
+            durable_quota = 0
+        else:
+            integer(durable_quota,"durable_quota",0,4)
     previous = row(db,"SELECT * FROM endpoints WHERE endpoint=? ORDER BY generation DESC",endpoint)
     if generation != (previous["generation"] + 1 if previous else 1) or (
         previous and previous["effective"] >= effective
@@ -66,9 +78,15 @@ def register(db, endpoint, generation, effective, ack, batch_limit, ack_ms, retr
     clock = row(db,"SELECT at FROM endpoint_clocks WHERE endpoint=?",endpoint)
     if clock and effective <= clock["at"]:
         return result("retroactive_generation",endpoint=endpoint)
-    db.execute("INSERT INTO endpoints VALUES(?,?,?,?,?,?,?,?,NULL)",
-               (endpoint,generation,effective,ack,batch_limit,ack_ms,retry_limit,retry_ms))
-    return result("endpoint_registered",endpoint=endpoint,generation=generation,ack=ack)
+    db.execute("""INSERT INTO endpoints(endpoint,generation,effective,ack,batch_limit,ack_ms,
+                 retry_limit,retry_ms,revoked,attempt_credit,durable_quota)
+                 VALUES(?,?,?,?,?,?,?,?,NULL,?,?)""",
+               (endpoint,generation,effective,ack,batch_limit,ack_ms,retry_limit,retry_ms,
+                attempt_credit,durable_quota))
+    details = {} if attempt_credit is None else {"attempt_credit":attempt_credit,
+                                                 "durable_quota":durable_quota,
+                                                 "credit_model":"durable" if durable_quota else "hold"}
+    return result("endpoint_registered",endpoint=endpoint,generation=generation,ack=ack,**details)
 
 
 def subscribe(db, subscription, version, endpoint, generation, effective, topic, kinds):

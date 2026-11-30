@@ -9,6 +9,8 @@ OPERATIONS = {
     "revoke": ("contract", contracts.revoke), "publish": ("delivery", delivery.publish),
     "enqueue": ("delivery", delivery.enqueue), "batch": ("delivery", delivery.batch),
     "ack": ("delivery", acknowledgements.ack), "expire": ("delivery", acknowledgements.expire),
+    "release": ("delivery", acknowledgements.release),
+    "persist": ("delivery", acknowledgements.persist),
     "backfill_open": ("recovery", recovery.backfill_open), "backfill_run": ("recovery", recovery.backfill_run),
     "redrive_open": ("recovery", recovery.redrive_open), "redrive_approve": ("recovery", recovery.redrive_approve),
 }

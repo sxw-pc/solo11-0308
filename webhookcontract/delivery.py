@@ -32,6 +32,40 @@ CREATE TABLE IF NOT EXISTS batch_items(
 """
 
 
+def network_used(db, endpoint, generation):
+    """Physical network attempts still holding the receiver's in-transit credit."""
+    return db.execute("""SELECT COUNT(*) FROM batch_items bi JOIN batches b USING(batch)
+        WHERE b.endpoint=? AND b.generation=?
+        AND NOT EXISTS(SELECT 1 FROM attempt_credentials c
+                       WHERE c.batch=bi.batch AND c.delivery=bi.delivery
+                       AND c.try=bi.try AND c.kind IN ('release','persist'))""",
+                      (endpoint, generation)).fetchone()[0]
+
+
+def durable_used(db, endpoint, generation):
+    """Durable processing-queue slots: persistently received attempts whose application
+    processing has not ended. Capacity is bound to the concrete attempt. A timeout only
+    schedules a logical retry and does NOT prove the receiver finished processing, so the
+    old attempt keeps its slot; the slot ends on an application-accepted disposition or on
+    an explicit receiver release."""
+    return db.execute("""SELECT COUNT(*) FROM attempt_credentials c
+        JOIN batches b USING(batch)
+        JOIN batch_items bi ON bi.batch=c.batch AND bi.delivery=c.delivery AND bi.try=c.try
+        WHERE b.endpoint=? AND b.generation=? AND c.kind='persist'
+        AND COALESCE(bi.disposition,'') <> 'accepted'
+        AND NOT EXISTS(SELECT 1 FROM attempt_credentials r
+                       WHERE r.batch=c.batch AND r.delivery=c.delivery
+                       AND r.try=c.try AND r.kind='release')""",
+                      (endpoint, generation)).fetchone()[0]
+
+
+def capacity(db, basis):
+    """None for legacy endpoints; otherwise the remaining physical network credit."""
+    if basis["attempt_credit"] is None:
+        return None
+    return basis["attempt_credit"] - network_used(db, basis["endpoint"], basis["generation"])
+
+
 def publish(db, event, topic, kind, occurred, captured, payload):
     identity(event)
     identity(topic)
@@ -98,6 +132,17 @@ def batch(db, batch, subscription, version, at, limit):
         (subscription,version,basis["generation"],at,min(limit,basis["batch_limit"]))).fetchall()
     if not selected:
         return result("batch_empty",batch=batch)
+    # Every prepared send consumes one receiver-declared physical attempt credit. Logical
+    # delivery de-duplication cannot merge two attempts, and timeouts never release credit.
+    room = capacity(db,basis)
+    if room is not None:
+        if room <= 0:
+            return result("batch_credit_exhausted",batch=batch,
+                          attempt_credit=basis["attempt_credit"],
+                          network_used=network_used(db,endpoint,basis["generation"]),
+                          durable_used=(durable_used(db,endpoint,basis["generation"])
+                                        if basis["durable_quota"] else 0))
+        selected = selected[:room]
     expires = at + basis["ack_ms"]
     db.execute("INSERT INTO batches VALUES(?,?,?,?,?,?,?,?,'open')",
                (batch,subscription,version,endpoint,basis["generation"],basis["ack"],at,expires))
@@ -108,5 +153,13 @@ def batch(db, batch, subscription, version, at, limit):
         db.execute("INSERT INTO batch_items VALUES(?,?,?,?,NULL)",(batch,key,attempt,item["run"]))
         db.execute("UPDATE items SET state='in_flight',attempts=? WHERE delivery=?",(attempt,key))
         members.append({"delivery":key,"event":item["event"],"attempt":attempt,"run":item["run"]})
-    return result("batch_prepared",batch=batch,generation=basis["generation"],version=version,
-                  ack=basis["ack"],expires=expires,members=members)
+    outcome = result("batch_prepared",batch=batch,generation=basis["generation"],version=version,
+                     ack=basis["ack"],expires=expires,members=members)
+    if basis["attempt_credit"] is not None:
+        used = network_used(db,endpoint,basis["generation"])
+        outcome.update(attempt_credit=basis["attempt_credit"],
+                       network_used=used,
+                       network_available=basis["attempt_credit"]-used,
+                       durable_used=(durable_used(db,endpoint,basis["generation"])
+                                     if basis["durable_quota"] else 0))
+    return outcome
