@@ -1,4 +1,12 @@
-"""Acknowledge frozen batch membership and record retry eligibility per item."""
+"""Acknowledge frozen batch membership and record retry eligibility per item.
+
+A batch sent with a referenced manifest can only settle after the receiver
+proves it expanded the manifest correctly: the acknowledgement must carry the
+digest of the expanded members and it must match the frozen delivery, event,
+try and run of every member.  While a referenced manifest is undecodable
+(dictionary reset before self-contained re-delivery) no acknowledgement can
+settle the batch at all — not even one that only remembered the batch number.
+"""
 from . import contracts
 from .domain import Invalid, identity, integer, object_list, pick, result, row
 
@@ -32,10 +40,12 @@ def settle_item(db, item, at, outcome, basis):
     return {"event":item["event"],"delivery":item["delivery"],"state":status,"available":available}
 
 
-def ack(db, batch, receipt, at, outcomes):
+def ack(db, batch, receipt, at, outcomes, manifest_digest=None):
     identity(batch)
     identity(receipt)
     integer(at,"at")
+    if manifest_digest is not None:
+        identity(manifest_digest)
     declared = {}
     for entry in object_list(outcomes,"outcomes"):
         if set(entry) != {"delivery","outcome"}:
@@ -52,6 +62,16 @@ def ack(db, batch, receipt, at, outcomes):
     basis = contracts.exact_endpoint(db,work["endpoint"],work["generation"])
     if not contracts.active(basis,at) or not contracts.advance(db,work["endpoint"],at):
         return result("ack_fenced",batch=batch)
+    manifest = row(db,"SELECT * FROM batch_manifests WHERE batch=?",batch)
+    if manifest and manifest["needs_digest"]:
+        if not manifest["decodable"]:
+            # The referenced manifest outlived its dictionary: the sender still
+            # owes a decodable manifest before anything about it can settle.
+            return result("ack_manifest_waiting",batch=batch)
+        if manifest_digest is None:
+            return result("ack_manifest_digest_required",batch=batch)
+        if manifest_digest != manifest["digest"]:
+            return result("ack_manifest_digest_mismatch",batch=batch)
     members = remaining(db,batch)
     if not declared.keys() <= members.keys():
         return result("ack_membership_conflict",batch=batch)
