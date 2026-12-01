@@ -1,5 +1,10 @@
-"""Acknowledge frozen batch membership and record retry eligibility per item."""
-from . import contracts
+"""Acknowledge frozen batch membership and record retry eligibility per item.
+
+An accepted delivery whose batch carried a stream generation advances the
+object's certified causal prefix; receipts from older generations cannot
+advance a newer stream, and retries, expiries and permanent rejections never do.
+"""
+from . import contracts, recovery
 from .domain import Invalid, identity, integer, object_list, pick, result, row
 
 SCHEMA = """
@@ -11,7 +16,8 @@ CREATE TABLE IF NOT EXISTS acknowledgements(
 
 
 def remaining(db, batch):
-    return {r["delivery"]: r for r in db.execute("""SELECT b.*,i.event,i.state,i.attempts,i.run AS current_run
+    return {r["delivery"]: r for r in db.execute(
+        """SELECT b.*,i.event,i.state,i.attempts,i.run AS current_run,i.subscription
         FROM batch_items b JOIN items i USING(delivery) WHERE b.batch=? AND b.disposition IS NULL
         ORDER BY b.delivery""",(batch,))}
 
@@ -58,10 +64,19 @@ def ack(db, batch, receipt, at, outcomes):
     if work["ack"] == "atomic" and (members.keys() != declared.keys() or len(set(declared.values())) != 1):
         return result("atomic_ack_required",batch=batch,required=len(members))
     settled = [settle_item(db,members[key],at,declared[key],basis) for key in sorted(declared)]
+    frontiers = []
+    for key in sorted(declared):
+        if declared[key] == "accepted":
+            advanced = recovery.advance_frontier(db,members[key],receipt,at)
+            if advanced:
+                frontiers.append(advanced)
     if members.keys() == declared.keys():
         db.execute("UPDATE batches SET state='settled' WHERE batch=?",(batch,))
     db.execute("INSERT INTO acknowledgements VALUES(?,?,?,'ack')",(receipt,batch,at))
-    return result("ack_applied",batch=batch,items=settled,remaining=len(members)-len(declared))
+    outcome = result("ack_applied",batch=batch,items=settled,remaining=len(members)-len(declared))
+    if frontiers:
+        outcome["frontiers"] = frontiers
+    return outcome
 
 
 def expire(db, batch, at):
